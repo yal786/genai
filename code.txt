@@ -83,3 +83,40 @@ for i in range(5):
         correct += 1
 
 print("\nAccuracy:", correct / 5)
+
+#exp3 Develop a retrieval-augmented question answering (QA) system for biomedical queries by 
+combining domain-specific document retrieval with a large language model (LLM). Fetch 
+relevant information from PubMed abstracts and use it to generate accurate answers to clinical 
+questions.
+
+!pip install biopython transformers -q
+
+from Bio import Entrez, Medline
+from transformers import pipeline
+
+Entrez.email = "student@example.com"
+
+# Ask a question
+question = input("Enter your biomedical question: ")
+
+# Search PubMed
+search = Entrez.esearch(db="pubmed", term=question, retmax=3)
+ids = Entrez.read(search)["IdList"]
+
+# Get abstracts
+data = Entrez.efetch(db="pubmed", id=ids, rettype="medline", retmode="text")
+records = list(Medline.parse(data))
+
+
+text = ""
+for r in records:
+    text += r.get("AB", "") + " "
+
+# Load public language model
+model = pipeline("text-generation", model="Qwen/Qwen2.5-0.5B-Instruct")
+
+prompt = "Using these PubMed abstracts, answer the question.\n\n" + text[:3000] + "\n\nQuestion: " + question
+
+answer = model(prompt, max_new_tokens=100)[0]["generated_text"]
+
+print("\nAnswer:", answer)
