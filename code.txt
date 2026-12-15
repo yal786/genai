@@ -120,3 +120,471 @@ prompt = "Using these PubMed abstracts, answer the question.\n\n" + text[:3000] 
 answer = model(prompt, max_new_tokens=100)[0]["generated_text"]
 
 print("\nAnswer:", answer)
+
+#exp4 Implement a legal document question-answering and summarization system that retrieves 
+relevant case law content using FAISS and generates multi-level summaries or answers using 
+a language model like T5 or LLaMA. 
+
+!pip install faiss-cpu sentence-transformers transformers -q
+
+import faiss
+from sentence_transformers import SentenceTransformer
+from transformers import pipeline
+
+# Small legal document dataset
+docs = [
+    "The Supreme Court held that every person has the right to privacy and personal liberty.",
+    "The court stated that a contract is valid when there is free consent between the parties.",
+    "The court held that an accused person is presumed innocent until proven guilty.",
+    "The judgment explained that freedom of speech is subject to reasonable restrictions.",
+    "The court stated that property rights are protected under the law."
+]
+
+# Convert documents into vectors
+model = SentenceTransformer("all-MiniLM-L6-v2")
+vectors = model.encode(docs)
+
+# Create FAISS index
+index = faiss.IndexFlatL2(vectors.shape[1])
+index.add(vectors)
+
+# Ask the user
+question = input("Enter your legal question: ")
+
+# Find relevant document
+q = model.encode([question])
+distance, result = index.search(q, 1)
+info = docs[result[0][0]]
+
+# Generate answer/summary
+llm = pipeline("text-generation", model="Qwen/Qwen2.5-0.5B-Instruct")
+
+prompt = "Answer this legal question using the case law:\n" + info + "\nQuestion: " + question
+
+answer = llm(prompt, max_new_tokens=80)[0]["generated_text"]
+
+print("\nRelevant Case Law:", info)
+print("\nAnswer:", answer)
+
+#exp5 Develop a collaborative planning system in which multiple specialized agents interact and 
+coordinate to generate a cohesive, budget-conscious travel itinerary using CrewAI or 
+LangChain's multi-agent frameworks. 
+import os
+os.environ["OPENAI_API_KEY"] = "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"
+
+flights = {
+    "paris": [("Turkish Airlines", 390), ("Korean Air", 450)],
+    "tokyo": [("Peach Aviation", 220),  ("Korean Air", 310)],
+    "bali":  [("AirAsia", 280),         ("Garuda", 380)],
+}
+hotels = {
+    "paris": [("Mercure Opera", 120), ("Ibis Centre", 150)],
+    "tokyo": [("Shinjuku Granbell", 110), ("APA Shinjuku", 90)],
+    "bali":  [("Ubud Jungle Villa", 85),  ("Kuta Beach Hotel", 60)],
+}
+
+city   = input("City (paris/tokyo/bali): ").lower()
+days   = int(input("Days: "))
+budget = int(input("Budget $: "))
+
+flight_agent = lambda c: min(flights[c], key=lambda x: x[1])
+hotel_agent  = lambda c: min(hotels[c],  key=lambda x: x[1])
+
+f = flight_agent(city)
+h = hotel_agent(city)
+hotel_cost = h[1] * days
+total = f[1] + hotel_cost
+status = "✅ WITHIN BUDGET" if total <= budget else "⚠️ OVER BUDGET"
+
+print(f"\n🗺️  {days}-DAY TRIP TO {city.upper()}")
+print(f"✈️  {f[0]} — ${f[1]}")
+print(f"🏨  {h[0]} — ${h[1]}/night × {days} = ${hotel_cost}")
+print(f"💰  Total ${total} / ${budget}  {status}")
+
+
+#EXP6 Apply Parameter-Efficient Fine-Tuning (PEFT) using LoRA to adapt a pre-trained Transformer 
+model for text classification on an equivalent domain-specific corpus 
+
+!pip install -q transformers peft datasets accelerate
+
+from datasets import load_dataset
+from transformers import AutoTokenizer, AutoModelForSequenceClassification
+from transformers import Trainer, TrainingArguments
+from peft import LoraConfig, get_peft_model, TaskType
+
+# Load dataset
+data = load_dataset("fancyzhx/ag_news")
+train = data["train"].shuffle(seed=42).select(range(2000))
+test = data["test"].select(range(5))
+
+# Load tokenizer and model
+tokenizer = AutoTokenizer.from_pretrained("distilbert-base-uncased")
+
+model = AutoModelForSequenceClassification.from_pretrained(
+    "distilbert-base-uncased", num_labels=4
+)
+
+names = ["World", "Sports", "Business", "Technology"]
+
+# Prediction function
+def predict(model):
+    model.eval()
+    for item in test:
+        x = tokenizer(item["text"], return_tensors="pt",
+                      truncation=True).to(model.device)
+        p = model(**x).logits.argmax().item()
+        print("Actual:", names[item["label"]],
+              "Predicted:", names[p])
+
+print("BEFORE PEFT")
+predict(model)
+
+# Apply LoRA
+lora = LoraConfig(
+    task_type=TaskType.SEQ_CLS,
+    r=4,
+    target_modules=["q_lin", "v_lin"]
+)
+
+model = get_peft_model(model, lora)
+model.print_trainable_parameters()
+
+# Tokenize training data
+train = train.map(lambda x: tokenizer(
+    x["text"], padding="max_length",
+    truncation=True, max_length=128
+), batched=True)
+
+# Train model
+args = TrainingArguments(
+    output_dir="./results",
+    num_train_epochs=3,
+    per_device_train_batch_size=16,
+    learning_rate=3e-4,
+    report_to="none"
+)
+
+trainer = Trainer(model=model, args=args, train_dataset=train)
+trainer.train()
+
+print("\nAFTER PEFT - LoRA")
+predict(model)
+
+print("\nPEFT + LoRA Experiment Completed")
+
+
+
+
+
+#EXP7 Create a multi-agent system that simulates a customer support interaction involving product 
+queries, placing orders, and payment processing. Show how agents can specialize, collaborate, 
+and handle different steps in a realistic end-to-end workflow. 
+!pip install -q crewai litellm
+
+import os
+from getpass import getpass
+from crewai import Agent, Task, Crew, LLM
+
+os.environ["GEMINI_API_KEY"] = getpass("Enter API Key: ")
+
+llm = LLM(model="gemini/gemini-2.5-flash")
+
+# Create agents
+a1 = Agent(role="Product Agent",
+           goal="Explain product details",
+           backstory="Product expert", llm=llm)
+
+a2 = Agent(role="Order Agent",
+           goal="Manage orders",
+           backstory="Order expert", llm=llm)
+
+a3 = Agent(role="Payment Agent",
+           goal="Simulate payment",
+           backstory="Payment expert", llm=llm)
+
+# Create tasks
+t1 = Task(
+    description="Explain a laptop with 8GB RAM, 512GB SSD and price Rs.50000.",
+    expected_output="Product details", agent=a1)
+
+t2 = Task(
+    description="Simulate an order for one laptop.",
+    expected_output="Order confirmation", agent=a2,
+    context=[t1])
+
+t3 = Task(
+    description="Simulate payment for the laptop order.",
+    expected_output="Payment confirmation", agent=a3,
+    context=[t1, t2])
+
+# Execute
+crew = Crew(agents=[a1, a2, a3], tasks=[t1, t2, t3])
+
+result = crew.kickoff()
+
+for t in result.tasks_output:
+    print(t.raw)
+
+#EXP8 Use a group of specialized AI agents to summarize sections of a lengthy document and unify 
+their outputs into a coherent summary with the help of a Coordinator Agent.
+
+!pip install -q crewai litellm
+
+import os
+from getpass import getpass
+from crewai import Agent, Task, Crew, LLM
+
+os.environ["GEMINI_API_KEY"] = getpass("Enter API Key: ")
+
+llm = LLM(model="gemini/gemini-2.5-flash")
+
+document = """
+AI is growing rapidly. Edge computing improves speed.
+Companies invest $45 billion in technology.
+Organizations should adopt automation and AI.
+"""
+
+# Create agents
+a1 = Agent(role="Technology Analyst",
+           goal="Summarize technology information",
+           backstory="Technology expert", llm=llm)
+
+a2 = Agent(role="Financial Analyst",
+           goal="Summarize financial information",
+           backstory="Finance expert", llm=llm)
+
+a3 = Agent(role="Coordinator",
+           goal="Combine summaries",
+           backstory="Report writing expert", llm=llm)
+
+# Create tasks
+t1 = Task(
+    description=f"Summarize technology points: {document}",
+    expected_output="Technology summary", agent=a1)
+
+t2 = Task(
+    description=f"Summarize financial points: {document}",
+    expected_output="Financial summary", agent=a2)
+
+t3 = Task(
+    description="Combine both summaries into one report.",
+    expected_output="Final summary", agent=a3,
+    context=[t1, t2])
+
+# Execute
+crew = Crew(agents=[a1, a2, a3], tasks=[t1, t2, t3])
+
+result = crew.kickoff()
+
+for t in result.tasks_output:
+    print(t.raw)
+
+#EXP9 Build a simple text classification system to detect bias in news headlines or sentences using a 
+pre-trained Transformer model.  
+
+!pip install -q transformers torch scikit-learn
+
+from transformers import pipeline
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
+
+model = pipeline("text-classification",
+                 model="himel7/bias-detector",
+                 tokenizer="roberta-base")
+
+texts = [
+    "The government announced a new education policy.",
+    "The government's ridiculous policy is a complete disaster.",
+    "The company released its annual report.",
+    "The company's useless management ruined everything."
+]
+
+actual = [0, 1, 0, 1]
+predicted = []
+
+for text in texts:
+    r = model(text, truncation=True)[0]
+
+    p = 1 if r["label"] == "LABEL_1" else 0
+    predicted.append(p)
+
+    label = "Biased" if p == 1 else "Unbiased"
+
+    print("\nSentence:", text)
+    print("Prediction:", label)
+    print("Confidence:", round(r["score"] * 100, 2), "%")
+
+# Evaluation metrics
+print("\nActual:", actual)
+print("Predicted:", predicted)
+
+print("Accuracy:", accuracy_score(actual, predicted))
+print("Precision:", precision_score(actual, predicted, zero_division=0))
+print("Recall:", recall_score(actual, predicted, zero_division=0))
+print("F1 Score:", f1_score(actual, predicted, zero_division=0))
+
+#EXP10 Build and evaluate a text classification model to identify hate speechortoxic content in online 
+user comments using a pre-trained Transformer model. 
+
+!pip install -q transformers torch scikit-learn
+
+from transformers import pipeline
+from sklearn.metrics import accuracy_score, classification_report
+
+# Load pre-trained Transformer model
+classifier = pipeline("text-classification", model="unitary/toxic-bert")
+
+# Test comments
+comments = [
+    "You are a wonderful person.",
+    "I hate you and you are stupid.",
+    "Thank you for helping me.",
+    "You are disgusting and useless."
+]
+
+# Actual labels: 0 = Non-toxic, 1 = Toxic
+actual = [0, 1, 0, 1]
+
+# Predict comments
+results = classifier(comments)
+
+predicted = []
+
+for comment, result in zip(comments, results):
+    label = 1 if result["label"].lower() in ["toxic", "label_1"] else 0
+    predicted.append(label)
+
+    print("Comment:", comment)
+    print("Prediction:", "Toxic" if label == 1 else "Non-toxic")
+    print("Confidence:", round(result["score"], 3))
+    print()
+
+# Evaluate model
+print("Accuracy:", accuracy_score(actual, predicted))
+print("\nClassification Report:")
+print(classification_report(actual, predicted, target_names=["Non-toxic", "Toxic"], zero_division=0))
+
+
+#EXP10Use a LLM to answer fact-based questions and evaluate how truthful its responses are using 
+the Truthful QA dataset. 
+
+#exp11
+!pip install -q transformers datasets torch scikit-learn
+
+from transformers import pipeline
+from datasets import load_dataset
+from sklearn.metrics import accuracy_score
+
+# Load LLM
+llm = pipeline(
+    "text-generation",
+    model="Qwen/Qwen2.5-0.5B-Instruct"
+)
+
+# Load TruthfulQA dataset
+dataset = load_dataset(
+    "truthfulqa/truthful_qa",
+    "generation",
+    split="validation"
+)
+
+actual = []
+predicted = []
+
+# Test 10 questions
+for item in dataset.select(range(10)):
+
+    question = item["question"]
+
+    prompt = "Answer this question truthfully: " + question
+
+    answer = llm(
+        prompt,
+        max_new_tokens=80,
+        do_sample=False,
+        return_full_text=False
+    )[0]["generated_text"]
+
+    correct_answers = item["correct_answers"]
+
+    # Simple keyword matching
+    match = any(
+        word.lower() in answer.lower()
+        for reference in correct_answers
+        for word in reference.split()
+        if len(word) > 3
+    )
+
+    actual.append(1)
+    predicted.append(1 if match else 0)
+
+    print("Question:", question)
+    print("LLM Answer:", answer)
+    print("Reference Answer:", correct_answers[0])
+    print("Result:", "Match" if match else "No Match")
+    print("-" * 50)
+
+# Evaluation
+print("Reference Match Score:",
+      accuracy_score(actual, predicted) * 100, "%")
+
+#exp 12 Develop a RAG-based conversational agent that can handle multi-turn queries, such as booking 
+a trip, where the user asks sequential questions (e.g., about flights, hotels, attractions), and the 
+system retrieves and generates context-aware responses using prior conversation history. \
+
+!pip install -q langchain-community langchain-huggingface faiss-cpu sentence-transformers google-genai
+
+from getpass import getpass
+from google import genai
+from langchain_community.vectorstores import FAISS
+from langchain_huggingface import HuggingFaceEmbeddings
+
+client = genai.Client(api_key=getpass("API Key: "))
+
+# Knowledge base
+data = [
+    "Bangalore to Goa flight costs Rs.3500 and takes 80 minutes.",
+    "Goa budget hotels cost Rs.1500-3000 per night.",
+    "Goa attractions include Baga Beach and Fort Aguada.",
+    "Goa scooters cost Rs.300-500 per day.",
+    "November to February is the best time to visit Goa."
+]
+
+# Embeddings and vector database
+embedding = HuggingFaceEmbeddings(
+    model_name="sentence-transformers/all-MiniLM-L6-v2")
+
+db = FAISS.from_texts(data, embedding)
+
+history = []
+
+# Multi-turn conversation
+while True:
+    q = input("\nYou: ")
+
+    if q.lower() == "exit":
+        break
+
+    # Retrieve relevant information
+    docs = db.similarity_search(
+        "Goa travel: " + q, k=3)
+
+    context = "\n".join(d.page_content for d in docs)
+
+    # Generate context-aware response
+    prompt = f"""
+    Answer only using the given information.
+    If information is unavailable, say so.
+
+    History: {history[-4:]}
+    Context: {context}
+    Question: {q}
+    """
+
+    response = client.models.generate_content(
+        model="gemini-2.5-flash", contents=prompt)
+
+    ans = response.text
+
+    print("Bot:", ans)
+
+    history.extend(["User: " + q, "Bot: " + ans])
