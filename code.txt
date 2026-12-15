@@ -1,0 +1,85 @@
+#exp1 Using the Hugging Face Transformers library, apply a pre-trained model to perform abstractive 
+summarization on news articles from the dataset, and include constraints on input length 
+during summarization. Evaluate the generated summaries using ROUGE scores.  
+  
+!pip install -U transformers datasets evaluate rouge_score -q
+
+from datasets import load_dataset
+from transformers import pipeline
+import evaluate
+
+# Load 5 news articles
+data = load_dataset("S3IC/cnn_dailymail", split="train[:5]")
+
+# Load public pre-trained model
+model = pipeline(
+    "text-generation",
+    model="Qwen/Qwen2.5-0.5B-Instruct"
+)
+
+summaries = []
+
+# Create summaries
+for article in data["article"]:
+
+    text = article[:2000]       # Input length limit
+
+    result = model(
+        "Summarize this article in a short paragraph:\n" + text,
+        max_new_tokens=60
+    )
+
+    summaries.append(result[0]["generated_text"])
+
+# Calculate ROUGE scores
+rouge = evaluate.load("rouge")
+
+score = rouge.compute(
+    predictions=summaries,
+    references=data["highlights"]
+)
+
+print("ROUGE-1:", score["rouge1"])
+print("ROUGE-2:", score["rouge2"])
+print("ROUGE-L:", score["rougeL"])
+
+print("\nGENERATED SUMMARY:")
+print(summaries[0])
+
+#exp 2 Utilize a pre-trained transformer model from Hugging Face’s Transformers library to perform 
+sentiment analysis. Evaluate real-world review datasets and interpret the model’s 
+predictions.
+
+!pip install -U transformers datasets -q
+
+from datasets import load_dataset
+from transformers import pipeline
+
+# Load 5 real-world reviews
+data = load_dataset("stanfordnlp/imdb", split="test[:5]")
+
+# Load pre-trained sentiment model
+model = pipeline(
+    "text-classification",
+    model="distilbert-base-uncased-finetuned-sst-2-english"
+)
+
+# Predict sentiment
+correct = 0
+
+for i in range(5):
+    review = data["text"][i]
+
+    result = model(review[:1000])[0]
+
+    actual = "POSITIVE" if data["label"][i] == 1 else "NEGATIVE"
+
+    print("\nReview:", review[:150])
+    print("Actual:", actual)
+    print("Predicted:", result["label"])
+    print("Confidence:", round(result["score"], 2))
+
+    if result["label"] == actual:
+        correct += 1
+
+print("\nAccuracy:", correct / 5)
