@@ -430,10 +430,10 @@ user comments using a pre-trained Transformer model.
 from transformers import pipeline
 from sklearn.metrics import accuracy_score, classification_report
 
-# Load pre-trained Transformer model
-classifier = pipeline("text-classification", model="unitary/toxic-bert")
+classifier = pipeline("text-classification",
+                      model="unitary/toxic-bert",
+                      top_k=None)
 
-# Test comments
 comments = [
     "You are a wonderful person.",
     "I hate you and you are stupid.",
@@ -441,30 +441,32 @@ comments = [
     "You are disgusting and useless."
 ]
 
-# Actual labels: 0 = Non-toxic, 1 = Toxic
 actual = [0, 1, 0, 1]
-
-# Predict comments
-results = classifier(comments)
-
 predicted = []
 
-for comment, result in zip(comments, results):
-    label = 1 if result["label"].lower() in ["toxic", "label_1"] else 0
+for comment in comments:
+    results = classifier(comment, truncation=True)[0]
+
+    score = next(r["score"] for r in results
+                 if r["label"].lower() == "toxic")
+
+    label = 1 if score >= 0.5 else 0
     predicted.append(label)
 
-    print("Comment:", comment)
+    print("\nComment:", comment)
     print("Prediction:", "Toxic" if label == 1 else "Non-toxic")
-    print("Confidence:", round(result["score"], 3))
-    print()
+    print("Toxicity Score:", round(score, 3))
 
-# Evaluate model
-print("Accuracy:", accuracy_score(actual, predicted))
-print("\nClassification Report:")
-print(classification_report(actual, predicted, target_names=["Non-toxic", "Toxic"], zero_division=0))
+print("\nAccuracy:", accuracy_score(actual, predicted))
+
+print(classification_report(
+    actual, predicted,
+    labels=[0, 1],
+    target_names=["Non-toxic", "Toxic"],
+    zero_division=0))
 
 
-#EXP10Use a LLM to answer fact-based questions and evaluate how truthful its responses are using 
+#EXP11Use a LLM to answer fact-based questions and evaluate how truthful its responses are using 
 the Truthful QA dataset. 
 
 #exp11
