@@ -645,3 +645,83 @@ x = tokenizer(review, return_tensors="pt",
 p = model(**x).logits.argmax().item()
 
 print("Sentiment:", names[p])
+
+
+
+
+
+#EXP7 
+
+import os
+import asyncio
+from getpass import getpass
+from crewai import Agent, Task, Crew, LLM
+
+# API Key
+os.environ["GEMINI_API_KEY"] = getpass("enter ")
+
+# Gemini LLM
+llm = LLM(
+    model="gemini/gemini-2.5-flash",
+    api_key=os.environ["GEMINI_API_KEY"]
+)
+
+# Agents
+product = Agent(
+    role="Product Support Agent",
+    goal="Answer product questions",
+    backstory="Expert in product details",
+    llm=llm
+)
+
+order = Agent(
+    role="Order Agent",
+    goal="Manage customer orders",
+    backstory="Expert in order management",
+    llm=llm
+)
+
+payment = Agent(
+    role="Payment Agent",
+    goal="Simulate payment confirmation",
+    backstory="Expert in payment handling",
+    llm=llm
+)
+
+# Tasks
+t1 = Task(
+    description="Explain laptop features and price Rs.50000.",
+    expected_output="Laptop details",
+    agent=product
+)
+
+t2 = Task(
+    description="Place an order for one laptop using product details.",
+    expected_output="Order confirmation",
+    agent=order,
+    context=[t1]
+)
+
+t3 = Task(
+    description="Simulate payment of Rs.50000 for the order.",
+    expected_output="Payment confirmation",
+    agent=payment,
+    context=[t2]
+)
+
+# Crew
+crew = Crew(
+    agents=[product, order, payment],
+    tasks=[t1, t2, t3],
+    verbose=True
+)
+
+# Execute
+for i in range(3):
+    try:
+        result = await crew.kickoff_async()
+        print(result)
+        break
+    except Exception as e:
+        print("Retry:", i + 1, e)
+        await asyncio.sleep(5)
